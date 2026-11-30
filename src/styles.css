@@ -4,9 +4,11 @@
 
 :root {
   --color-primary:#14532D;
-  --color-accent:#22C55E;
+  --color-accent:#4ADE80;
   --color-warm:#FAF8F3;
   --color-charcoal:#1F2937;
+  --color-muted:#64748B;
+  --color-border:#E7E9E2;
   --color-success:#166534;
   --color-warning:#A16207;
   --color-danger:#B91C1C;
@@ -23,7 +25,13 @@ button, a, input, select, textarea { font:inherit }
 button, a { -webkit-tap-highlight-color:transparent }
 a { color:inherit; text-decoration:none }
 :focus-visible { outline:3px solid #4ADE80; outline-offset:3px }
-.card { @apply rounded-2xl border border-black/5 bg-white shadow-card }
+.card { @apply rounded-2xl border border-black/[0.06] bg-white shadow-card }
 .touch { min-height:48px }
 .container-app { width:min(1180px, calc(100% - 32px)); margin-inline:auto }
+.container-narrow { width:min(760px, calc(100% - 32px)); margin-inline:auto }
+.panel-heading { @apply text-2xl font-bold tracking-tight text-forest md:text-3xl }
+.primary-button { @apply touch inline-flex items-center justify-center gap-2 rounded-xl bg-forest px-5 font-bold text-white transition-colors hover:bg-[#0F4425] disabled:cursor-not-allowed disabled:opacity-50 }
+.secondary-button { @apply touch inline-flex items-center justify-center gap-2 rounded-xl border border-green-900/20 bg-white px-5 font-bold text-forest transition-colors hover:bg-green-50 }
+.field-control { @apply touch w-full rounded-xl border border-slate-200 bg-white px-4 transition-shadow focus:border-forest focus:ring-2 focus:ring-green-200 }
+@media (min-width:768px) { .container-app { width:min(1180px, calc(100% - 48px)) } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; transition:none !important } }

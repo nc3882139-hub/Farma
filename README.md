@@ -25,3 +25,7 @@ Copy `.env.example` to `.env`. Server-only provider secrets belong in Supabase E
 - Live in demo: farm, crop, finance and assistant demo flows, Mandi demo search, Open-Meteo weather.
 - Not configured: Supabase Auth/data, AI key, AGMARKNET key, crop image model.
 - Simulated: Crop Doctor and expert profiles.
+
+## Architecture
+
+See `docs/ARCHITECTURE_AUDIT.md` and `docs/STATUS_AND_ROADMAP.md`.
