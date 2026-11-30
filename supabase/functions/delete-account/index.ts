@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { executeAccountDeletion } from './deleteAccountWorkflow.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -80,27 +81,32 @@ Deno.serve(async request => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
-  let phase: 'storage_cleanup' | 'auth_deletion' = 'storage_cleanup'
-  try {
-    const filePaths = await listUserFiles(admin, user.id)
-    for (let offset = 0; offset < filePaths.length; offset += 100) {
-      const { error } = await admin.storage.from('crop-reports').remove(filePaths.slice(offset, offset + 100))
-      if (error) throw new Error('Could not remove private files before account deletion.')
-    }
+  const result = await executeAccountDeletion(user.id, {
+    async blockStorageAccess(userId) {
+      const { data, error } = await admin.from('profiles')
+        .update({ deletion_requested_at: new Date().toISOString() })
+        .eq('id', userId)
+        .select('id')
+        .maybeSingle()
+      if (error || !data) throw new Error('Could not block private storage access before account deletion.')
+    },
+    listStorageFiles: userId => listUserFiles(admin, userId),
+    async removeStorageFiles(paths) {
+      for (let offset = 0; offset < paths.length; offset += 100) {
+        const { error } = await admin.storage.from('crop-reports').remove(paths.slice(offset, offset + 100))
+        if (error) throw new Error('Could not remove private files before account deletion.')
+      }
+    },
+    async deleteAuthUser(userId) {
+      const { error } = await admin.auth.admin.deleteUser(userId)
+      if (error) throw new Error('Supabase Auth could not delete the account.')
+    },
+  })
 
-    const remainingFiles = await listUserFiles(admin, user.id)
-    if (remainingFiles.length > 0) throw new Error('Private files remain after the deletion request.')
-
-    phase = 'auth_deletion'
-    const { error: deleteError } = await admin.auth.admin.deleteUser(user.id)
-    if (deleteError) throw new Error('Supabase Auth could not delete the account.')
-
-    return respond({ deleted: true, removedStorageObjects: filePaths.length })
-  } catch (error) {
-    console.error(`delete-account failed during ${phase}.`)
-    return respond({
-      error: error instanceof Error ? error.message : 'Account deletion failed.',
-      phase,
-    }, 500)
+  if (!result.deleted) {
+    console.error(`delete-account failed during ${result.phase}.`)
+    return respond({ error: result.error, phase: result.phase }, 500)
   }
+
+  return respond(result)
 })

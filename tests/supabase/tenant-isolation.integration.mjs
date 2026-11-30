@@ -6,16 +6,22 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = process.env.SUPABASE_STAGING_URL
 const anonKey = process.env.SUPABASE_STAGING_ANON_KEY
 const projectRef = process.env.SUPABASE_STAGING_PROJECT_REF
+const approvedProjectRef = process.env.FARMA_STAGING_PROJECT_REF_ALLOWLIST
 const environment = process.env.SUPABASE_TEST_ENVIRONMENT
 const missing = [
   ['SUPABASE_STAGING_URL', supabaseUrl],
   ['SUPABASE_STAGING_ANON_KEY', anonKey],
   ['SUPABASE_STAGING_PROJECT_REF', projectRef],
+  ['FARMA_STAGING_PROJECT_REF_ALLOWLIST', approvedProjectRef],
   ['SUPABASE_TEST_ENVIRONMENT=staging', environment === 'staging' ? environment : undefined],
 ].filter(([, value]) => !value).map(([name]) => name)
 
 if (missing.length) {
   throw new Error(`Staging integration tests require: ${missing.join(', ')}. No test cases were run.`)
+}
+
+if (projectRef !== approvedProjectRef) {
+  throw new Error('SUPABASE_STAGING_PROJECT_REF must match the independently approved staging project ref.')
 }
 
 const parsedUrl = new URL(supabaseUrl)
@@ -43,7 +49,10 @@ async function createTestUser(label) {
     options: { data: { full_name: `FARMA ${label} test` } },
   })
   if (error || !data.user || !data.session) {
-    throw new Error('Could not create an authenticated staging test user. Confirm email verification is disabled for this disposable staging project.')
+    const orphanHint = data.user
+      ? ` Remove unconfirmed staging test user ${data.user.id} (${email}) from Auth before rerunning.`
+      : ''
+    throw new Error(`Could not create an authenticated staging test user. Confirm email verification is disabled for this disposable staging project.${orphanHint}`)
   }
   return { client, id: data.user.id, email, password }
 }
@@ -194,14 +203,14 @@ async function assertCannotAccessOwnerRows(t, attacker, owner, dataset) {
 }
 
 async function invokeAccountDeletion(user) {
-  const { error: signInError } = await user.client.auth.signInWithPassword({
+  const { data: { session }, error: signInError } = await user.client.auth.signInWithPassword({
     email: user.email,
     password: user.password,
   })
-  if (signInError) throw new Error('Could not reauthenticate the temporary staging user for deletion.')
+  if (signInError || !session) throw new Error('Could not reauthenticate the temporary staging user for deletion.')
   const { data, error } = await user.client.functions.invoke('delete-account', { body: {} })
   if (error) throw new Error('The deployed delete-account Edge Function did not complete successfully.')
-  return data
+  return { data, staleAccessToken: session.access_token }
 }
 
 test('staging two-user RLS, storage isolation, and account deletion', async t => {
@@ -219,6 +228,21 @@ test('staging two-user RLS, storage isolation, and account deletion', async t =>
     await t.test('both users cannot read or mutate the other user data', async t => {
       await assertCannotAccessOwnerRows(t, userA, userB, datasetB)
       await assertCannotAccessOwnerRows(t, userB, userA, datasetA)
+    })
+
+    await t.test('authenticated users cannot change the server-managed deletion marker', async () => {
+      const markerUpdate = await userA.client.from('profiles')
+        .update({ deletion_requested_at: new Date().toISOString() })
+        .eq('id', userA.id)
+        .select('id')
+      assert.ok(markerUpdate.error, 'A user changed the server-managed deletion marker.')
+
+      const profile = await userA.client.from('profiles')
+        .select('deletion_requested_at')
+        .eq('id', userA.id)
+        .single()
+      assert.ifError(profile.error)
+      assert.equal(profile.data.deletion_requested_at, null)
     })
 
     await t.test('child records cannot reference another user farm or crop', async () => {
@@ -302,42 +326,139 @@ test('staging two-user RLS, storage isolation, and account deletion', async t =>
       const stillOwned = await userA.client.storage.from(bucketName).download(objectPath)
       assert.ifError(stillOwned.error)
       assert.equal(await stillOwned.data.text(), 'owner-only')
+
+      const ownerUpdate = await userA.client.storage.from(bucketName).update(objectPath, Buffer.from('owner-updated'))
+      assert.ifError(ownerUpdate.error)
+      const ownerUpdatedDownload = await userA.client.storage.from(bucketName).download(objectPath)
+      assert.ifError(ownerUpdatedDownload.error)
+      assert.equal(await ownerUpdatedDownload.data.text(), 'owner-updated')
+
+      const ownerRestore = await userA.client.storage.from(bucketName).update(objectPath, Buffer.from('owner-only'))
+      assert.ifError(ownerRestore.error)
+
+      const ownerRemoval = await userA.client.storage.from(bucketName).remove([objectPath])
+      assert.ifError(ownerRemoval.error)
+      assert.equal(ownerRemoval.data?.length, 1)
+
+      const ownerReupload = await userA.client.storage.from(bucketName).upload(objectPath, Buffer.from('owner-only'), {
+        contentType: 'text/plain',
+      })
+      assert.ifError(ownerReupload.error)
     })
 
     await t.test('public reference tables allow reads only', async () => {
+      const fixtureSource = 'farma-staging-security-test'
       const cases = [
-        { table: 'mandi_prices', insert: { source: 'staging-test', data_date: date, status: 'demo', is_demo: true, crop: 'test' }, update: { crop: 'unauthorized' } },
-        { table: 'weather_records', insert: { source: 'staging-test', data_date: date, status: 'demo', is_demo: true, payload: { test: true } }, update: { payload: { changed: true } } },
-        { table: 'government_schemes', insert: { source: 'staging-test', data_date: date, status: 'demo', is_demo: true, name: 'Staging test' }, update: { name: 'unauthorized' } },
-        { table: 'expert_profiles', insert: { source: 'staging-test', data_date: date, status: 'demo', is_demo: true, name: 'Staging test' }, update: { name: 'unauthorized' } },
-        { table: 'learning_resources', insert: { source: 'staging-test', data_date: date, status: 'demo', is_demo: true, title: 'Staging test' }, update: { title: 'unauthorized' } },
+        { table: 'mandi_prices', insert: { source: fixtureSource, data_date: date, status: 'demo', is_demo: true, crop: 'test' }, update: { crop: 'unauthorized' } },
+        { table: 'weather_records', insert: { source: fixtureSource, data_date: date, status: 'demo', is_demo: true, payload: { test: true } }, update: { payload: { changed: true } } },
+        { table: 'government_schemes', insert: { source: fixtureSource, data_date: date, status: 'demo', is_demo: true, name: 'Staging test' }, update: { name: 'unauthorized' } },
+        { table: 'expert_profiles', insert: { source: fixtureSource, data_date: date, status: 'demo', is_demo: true, name: 'Staging test' }, update: { name: 'unauthorized' } },
+        { table: 'learning_resources', insert: { source: fixtureSource, data_date: date, status: 'demo', is_demo: true, title: 'Staging test' }, update: { title: 'unauthorized' } },
       ]
 
       for (const fixture of cases) {
-        const { data, error } = await userB.client.from(fixture.table).select('id').limit(1)
+        const { data, error } = await userB.client.from(fixture.table)
+          .select('*')
+          .eq('source', fixtureSource)
+          .eq('is_demo', true)
+          .limit(1)
         assert.ifError(error)
-        assert.ok(data?.[0], `Seed at least one staging row in ${fixture.table} to test update and delete denial.`)
+        assert.ok(data?.[0], `Seed a dedicated ${fixtureSource} row in ${fixture.table} before testing update and delete denial.`)
 
-        const insert = await userB.client.from(fixture.table).insert(fixture.insert)
+        const insert = await userB.client.from(fixture.table).insert(fixture.insert).select('id').maybeSingle()
+        if (insert.data?.id) {
+          const cleanup = await userB.client.from(fixture.table).delete().eq('id', insert.data.id).select('id')
+          assert.ifError(cleanup.error)
+          assert.equal(cleanup.data?.length, 1, `Could not remove the unexpectedly inserted ${fixture.table} test row.`)
+        }
         assert.ok(insert.error, `${fixture.table} accepted an authenticated insert.`)
 
-        const update = await userB.client.from(fixture.table).update(fixture.update).eq('id', data[0].id).select('id')
+        const original = data[0]
+        const update = await userB.client.from(fixture.table).update(fixture.update).eq('id', original.id).select('id')
+        if (update.data?.length) {
+          const restore = await userB.client.from(fixture.table).update(original).eq('id', original.id)
+          assert.ifError(restore.error)
+        }
         assert.ifError(update.error)
         assert.equal(update.data?.length ?? 0, 0, `${fixture.table} allowed an authenticated update.`)
 
-        const deletion = await userB.client.from(fixture.table).delete().eq('id', data[0].id).select('id')
+        const deletion = await userB.client.from(fixture.table).delete().eq('id', original.id).select('id')
+        if (deletion.data?.length) {
+          const restore = await userB.client.from(fixture.table).insert(original)
+          assert.ifError(restore.error)
+        }
         assert.ifError(deletion.error)
         assert.equal(deletion.data?.length ?? 0, 0, `${fixture.table} allowed an authenticated delete.`)
       }
     })
 
     await t.test('deleting a user removes Auth, private rows, and private storage', async () => {
-      const result = await invokeAccountDeletion(userA)
+      const concurrentPaths = Array.from({ length: 5 }, () => `${userA.id}/concurrent-${randomUUID()}.txt`)
+      const concurrentUploads = Promise.allSettled(concurrentPaths.map(path =>
+        userA.client.storage.from(bucketName).upload(path, Buffer.from('concurrent upload')),
+      ))
+      let deletion
+      try {
+        deletion = await invokeAccountDeletion(userA)
+      } catch (cause) {
+        await concurrentUploads
+        throw cause
+      }
+      if (deletion.data?.deleted) userADeleted = true
+      const uploadSettlements = await concurrentUploads
+      assert.equal(uploadSettlements.filter(result => result.status === 'rejected').length, 0, 'A concurrent upload request failed unexpectedly.')
+      const uploadResults = uploadSettlements.map(result => result.status === 'fulfilled' ? result.value : null)
+      const { data: result, staleAccessToken } = deletion
       assert.equal(result?.deleted, true)
-      assert.ok(result.removedStorageObjects >= 1)
+      const successfulConcurrentUploads = uploadResults.filter(upload => !upload.error).length
+      assert.ok(result.removedStorageObjects >= successfulConcurrentUploads + 1)
 
       const current = await userA.client.auth.getUser()
       assert.ok(current.error || !current.data.user, 'The deleted account still has a valid Auth session.')
+
+      const privateTables = [
+        'farms',
+        'crops',
+        'crop_activities',
+        'reminders',
+        'crop_reports',
+        'farm_transactions',
+        'chat_messages',
+        'consultation_requests',
+      ]
+      for (const table of privateTables) {
+        const query = new URLSearchParams({ select: 'id', user_id: `eq.${userA.id}` })
+        const response = await fetch(`${supabaseUrl}/rest/v1/${table}?${query}`, {
+          headers: { apikey: anonKey, Authorization: `Bearer ${staleAccessToken}` },
+        })
+        assert.ok(response.ok || response.status === 401, `Unexpected stale-token read status for ${table}.`)
+        if (response.ok) assert.deepEqual(await response.json(), [], `Stale JWT read rows from ${table} after deletion.`)
+      }
+
+      const profileQuery = new URLSearchParams({ select: 'id', id: `eq.${userA.id}` })
+      const profileResponse = await fetch(`${supabaseUrl}/rest/v1/profiles?${profileQuery}`, {
+        headers: { apikey: anonKey, Authorization: `Bearer ${staleAccessToken}` },
+      })
+      assert.ok(profileResponse.ok || profileResponse.status === 401, 'Unexpected stale-token profile read status.')
+      if (profileResponse.ok) assert.deepEqual(await profileResponse.json(), [], 'Stale JWT read the deleted profile.')
+
+      const staleInsert = await fetch(`${supabaseUrl}/rest/v1/farms`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${staleAccessToken}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          user_id: userA.id,
+          name: 'Stale token farm',
+          farmer_name: 'Deleted user',
+          state: 'West Bengal',
+          district: 'Nadia',
+        }),
+      })
+      assert.ok(!staleInsert.ok, 'A stale JWT inserted a farm after account deletion.')
 
       const staleStorageWrite = await userA.client.storage.from(bucketName)
         .upload(`${userA.id}/after-account-deletion.txt`, Buffer.from('must be denied'))
@@ -352,16 +473,19 @@ test('staging two-user RLS, storage isolation, and account deletion', async t =>
       const otherUser = await userB.client.auth.getUser()
       assert.ifError(otherUser.error)
       assert.equal(otherUser.data.user.id, userB.id, 'Deleting User A affected User B authentication.')
-      userADeleted = true
     })
   } finally {
+    const cleanupErrors = []
     for (const user of users.reverse()) {
       if (user === userA && userADeleted) continue
       try {
         await invokeAccountDeletion(user)
       } catch (cause) {
-        throw new Error('Could not clean up a temporary staging test account. Inspect the deployed delete-account function before rerunning.', { cause })
+        cleanupErrors.push(new Error(`Could not clean up temporary staging user ${user.id}.`, { cause }))
       }
+    }
+    if (cleanupErrors.length) {
+      throw new AggregateError(cleanupErrors, 'Some temporary staging users require manual cleanup before rerunning.')
     }
   }
 })

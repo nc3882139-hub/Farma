@@ -10,12 +10,17 @@ function requiredEnv(name: string) {
 const environment = requiredEnv('FARMA_E2E_ENVIRONMENT')
 const stagingUrlValue = requiredEnv('FARMA_E2E_STAGING_URL')
 const projectRef = requiredEnv('FARMA_E2E_STAGING_PROJECT_REF')
+const approvedProjectRef = requiredEnv('FARMA_STAGING_PROJECT_REF_ALLOWLIST')
 const anonKey = requiredEnv('FARMA_E2E_STAGING_ANON_KEY')
 requiredEnv('FARMA_E2E_STAGING_EMAIL')
 requiredEnv('FARMA_E2E_STAGING_PASSWORD')
 
 if (environment !== 'staging') {
   throw new Error('FARMA_E2E_ENVIRONMENT must be set to staging.')
+}
+
+if (projectRef !== approvedProjectRef) {
+  throw new Error('FARMA_E2E_STAGING_PROJECT_REF must match the independently approved staging project ref.')
 }
 
 const stagingUrl = new URL(stagingUrlValue)

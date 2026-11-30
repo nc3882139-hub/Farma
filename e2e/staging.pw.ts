@@ -18,42 +18,61 @@ async function signIn(page: Page) {
 }
 
 test.afterAll(async () => {
+  const cleanupErrors: Error[] = []
   const cleanupClient = createClient(supabaseUrl, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
-  const { error: signInError } = await cleanupClient.auth.signInWithPassword({ email, password })
-  if (signInError) throw new Error('Could not authenticate the staging account to clean up E2E records.')
-  const { data: { user }, error: userError } = await cleanupClient.auth.getUser()
-  if (userError || !user) throw new Error('Could not verify the staging account to clean up E2E records.')
+  try {
+    const { error: signInError } = await cleanupClient.auth.signInWithPassword({ email, password })
+    if (signInError) throw new Error('Could not authenticate the staging account to clean up E2E records.')
+    const { data: { user }, error: userError } = await cleanupClient.auth.getUser()
+    if (userError || !user) throw new Error('Could not verify the staging account to clean up E2E records.')
 
-  if (farmName) {
-    const { data: farms, error: farmError } = await cleanupClient.from('farms')
-      .select('id')
-      .eq('user_id', user.id)
-      .eq('name', farmName)
-    if (farmError) throw new Error('Could not locate the staging farm created by the E2E test.')
-
-    for (const farm of farms ?? []) {
-      const { error: transactionError } = await cleanupClient.from('farm_transactions')
-        .delete()
+    if (farmName) {
+      const { data: farms, error: farmError } = await cleanupClient.from('farms')
+        .select('id')
         .eq('user_id', user.id)
-        .eq('farm_id', farm.id)
-      if (transactionError) throw new Error('Could not clean up staging E2E transactions.')
+        .eq('name', farmName)
+      if (farmError) throw new Error('Could not locate the staging farm created by the E2E test.')
 
-      const { error: cropError } = await cleanupClient.from('crops')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('farm_id', farm.id)
-      if (cropError) throw new Error('Could not clean up staging E2E crops.')
+      for (const farm of farms ?? []) {
+        const cleanup = async (label: string, operation: () => PromiseLike<{ error: { message: string } | null }>) => {
+          try {
+            const { error } = await operation()
+            if (error) throw error
+          } catch (cause) {
+            cleanupErrors.push(new Error(`Could not clean up staging E2E ${label}.`, { cause }))
+          }
+        }
 
-      const { error: deleteFarmError } = await cleanupClient.from('farms')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('id', farm.id)
-      if (deleteFarmError) throw new Error('Could not clean up the staging E2E farm.')
+        await cleanup('transactions', () => cleanupClient.from('farm_transactions')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('farm_id', farm.id))
+        await cleanup('crops', () => cleanupClient.from('crops')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('farm_id', farm.id))
+        await cleanup('farm', () => cleanupClient.from('farms')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('id', farm.id))
+      }
+    }
+  } catch (cause) {
+    cleanupErrors.push(new Error('Could not complete staging E2E cleanup.', { cause }))
+  } finally {
+    try {
+      const { error } = await cleanupClient.auth.signOut()
+      if (error) throw error
+    } catch (cause) {
+      cleanupErrors.push(new Error('Could not sign out the staging cleanup client.', { cause }))
     }
   }
-  await cleanupClient.auth.signOut()
+
+  if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'Staging E2E cleanup was incomplete; inspect only the test-created records.')
+  }
 })
 
 test('real Supabase login/logout, privacy controls, and farm workflows', async ({ page }) => {
