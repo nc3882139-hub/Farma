@@ -17,8 +17,12 @@ create table if not exists expert_profiles (id uuid primary key default gen_rand
 create table if not exists learning_resources (id uuid primary key default gen_random_uuid(), source text not null, data_date date not null, status text check(status in ('live','cached','demo')), is_demo boolean default true, title text not null, category text, language text, body text, external_url text, created_at timestamptz default now(), updated_at timestamptz default now());
 
 create or replace function set_updated_at() returns trigger language plpgsql as $$ begin new.updated_at=now(); return new; end $$;
-do $$ begin
-for t in select tablename from pg_tables where schemaname='public' loop execute format('alter table public.%I enable row level security',t); execute format('create trigger set_updated_at before update on public.%I for each row execute function set_updated_at()',t); end loop;
+do $$ declare t record; begin
+for t in select tablename from pg_tables where schemaname='public' loop
+  execute format('alter table public.%I enable row level security',t.tablename);
+  execute format('drop trigger if exists set_updated_at on public.%I',t.tablename);
+  execute format('create trigger set_updated_at before update on public.%I for each row execute function set_updated_at()',t.tablename);
+end loop;
 end $$;
 
 create or replace function handle_new_user() returns trigger language plpgsql security definer set search_path=public as $$ begin insert into public.profiles(id,full_name) values(new.id,new.raw_user_meta_data->>'full_name') on conflict(id) do nothing; return new; end $$;

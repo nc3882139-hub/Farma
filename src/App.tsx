@@ -28,8 +28,8 @@ export default function App() {
     <Route path="farm" element={<ProtectedRoute><FarmPage/></ProtectedRoute>}/><Route path="finance" element={<ProtectedRoute><FinancePage/></ProtectedRoute>}/>
     <Route path="crop-journey" element={<ProtectedRoute><CropJourneyPage/></ProtectedRoute>}/>
     <Route path="privacy-controls" element={<ProtectedRoute><PrivacyControlsPage/></ProtectedRoute>}/>
-    <Route path="assistant" element={<AssistantPage/>}/>
-    <Route path="crop-doctor" element={<CropDoctorPage/>}/>
+    <Route path="assistant" element={<ProtectedRoute><AssistantPage/></ProtectedRoute>}/>
+    <Route path="crop-doctor" element={<ProtectedRoute><CropDoctorPage/></ProtectedRoute>}/>
     <Route path="mandi" element={<MandiPage/>}/>
     <Route path="weather" element={<WeatherPage/>}/>
     <Route path="schemes" element={<SchemesPage/>}/>
