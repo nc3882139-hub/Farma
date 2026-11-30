@@ -47,7 +47,7 @@ The config checks the explicit staging marker and matching URL/project ref befor
 - Owner access and signed-out/cross-user denial for private crop-report objects, including download, upload, update, and removal attempts.
 - Storage upload denial with a former user's access token after account deletion.
 - Public reference-table reads and denial of authenticated inserts, updates, and deletes.
-- Deletion through the authenticated `delete-account` Edge Function, including storage removal, Auth deletion, and zero remaining private-row counts.
+- Deletion through the authenticated `delete-account` Edge Function, including private storage removal, Auth deletion, and denial of stale access. Database cleanup relies on the migration's `ON DELETE CASCADE` foreign keys; the anon-key test client cannot independently inspect deleted rows after the user is removed.
 - The staging Playwright suite tests those Auth and farm workflows through the actual UI. The regular `npm run test:e2e` suite is deliberately demo-only and is not evidence of Supabase Auth behavior.
 
 The suite's test users, passwords, and object names are generated at runtime. Successful cleanup depends on the Edge Function being deployed and correctly configured. Review staging Auth users and Storage after an interrupted test.
@@ -58,7 +58,7 @@ The Edge Function authenticates the bearer token with Supabase Auth, derives the
 
 The existing app privacy page still exports/deletes **device-local** data only and does not invoke remote account deletion. The new function is a backend endpoint for controlled use and staging verification; no account-deletion UI has been added in this test phase.
 
-The function requires a recently authenticated access token (`auth_time` no older than five minutes), but does not implement a password/MFA challenge or a signed confirmation nonce. Storage and Auth deletion are not one atomic transaction: storage-removal errors stop Auth deletion, while a post-delete verification error can be reported after the Auth user is already gone. Treat this as a staging implementation until partial-failure support and user-facing remote-deletion confirmation are designed and tested.
+The function requires a recently authenticated access token (`auth_time` no older than five minutes), but does not implement a password/MFA challenge or a signed confirmation nonce. It removes and verifies private storage first, then deletes the Auth user as its final operation; a storage or Auth error returns the failing phase so the active account can retry after reauthentication. It performs no fallible verification after successful Auth deletion. Storage and Auth are still separate systems, so this is retryable staged cleanup, not an atomic transaction or a durable deletion job. Treat it as a staging implementation until failure/retry cases and user-facing remote-deletion confirmation are tested.
 
 ## Execution status
 

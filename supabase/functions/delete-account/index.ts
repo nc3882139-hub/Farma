@@ -6,16 +6,6 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const privateTables = [
-  'farms',
-  'crops',
-  'crop_activities',
-  'reminders',
-  'crop_reports',
-  'farm_transactions',
-  'chat_messages',
-  'consultation_requests',
-] as const
 const maxAuthenticationAgeSeconds = 5 * 60
 
 function respond(body: unknown, status = 200) {
@@ -90,6 +80,7 @@ Deno.serve(async request => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
+  let phase: 'storage_cleanup' | 'auth_deletion' = 'storage_cleanup'
   try {
     const filePaths = await listUserFiles(admin, user.id)
     for (let offset = 0; offset < filePaths.length; offset += 100) {
@@ -100,34 +91,16 @@ Deno.serve(async request => {
     const remainingFiles = await listUserFiles(admin, user.id)
     if (remainingFiles.length > 0) throw new Error('Private files remain after the deletion request.')
 
+    phase = 'auth_deletion'
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id)
     if (deleteError) throw new Error('Supabase Auth could not delete the account.')
 
-    const remainingRecords: Record<string, number> = {}
-    for (const table of privateTables) {
-      const { count, error } = await admin.from(table).select('id', { count: 'exact', head: true }).eq('user_id', user.id)
-      if (error) throw new Error('Could not verify private record cleanup after account deletion.')
-      remainingRecords[table] = count ?? 0
-    }
-    const { count: remainingProfiles, error: profileError } = await admin
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('id', user.id)
-    if (profileError) throw new Error('Could not verify profile cleanup after account deletion.')
-    remainingRecords.profiles = remainingProfiles ?? 0
-
-    const { data: deletedUser, error: lookupError } = await admin.auth.admin.getUserById(user.id)
-    if (lookupError && lookupError.status !== 404) throw new Error('Could not verify Auth account deletion.')
-    if (deletedUser?.user) throw new Error('The Auth account still exists after the deletion request.')
-    if (Object.values(remainingRecords).some(count => count !== 0)) {
-      throw new Error('Private database records remain after account deletion.')
-    }
-
-    return respond({ deleted: true, removedStorageObjects: filePaths.length, remainingRecords })
+    return respond({ deleted: true, removedStorageObjects: filePaths.length })
   } catch (error) {
-    console.error('delete-account failed while removing the authenticated caller’s data.')
+    console.error(`delete-account failed during ${phase}.`)
     return respond({
       error: error instanceof Error ? error.message : 'Account deletion failed.',
+      phase,
     }, 500)
   }
 })
