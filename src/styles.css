@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary:#14532D;
+  --color-accent:#22C55E;
+  --color-warm:#FAF8F3;
+  --color-charcoal:#1F2937;
+  --color-success:#166534;
+  --color-warning:#A16207;
+  --color-danger:#B91C1C;
+  font-family: Inter, "Noto Sans Bengali", "Noto Sans Devanagari", system-ui, sans-serif;
+  color: var(--color-charcoal);
+  background: var(--color-warm);
+  font-size:16px;
+  line-height:1.6;
+}
+* { box-sizing:border-box }
+html { scroll-behavior:smooth }
+body { margin:0; min-width:320px; background:var(--color-warm) }
+button, a, input, select, textarea { font:inherit }
+button, a { -webkit-tap-highlight-color:transparent }
+a { color:inherit; text-decoration:none }
+:focus-visible { outline:3px solid #4ADE80; outline-offset:3px }
+.card { @apply rounded-2xl border border-black/5 bg-white shadow-card }
+.touch { min-height:48px }
+.container-app { width:min(1180px, calc(100% - 32px)); margin-inline:auto }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; transition:none !important } }
