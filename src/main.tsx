@@ -3,8 +3,19 @@ import ReactDOM from 'react-dom/client'
 import './i18n'
 import './styles.css'
 import App from './App'
+import { AppErrorBoundary } from './components/AppErrorBoundary'
 
-ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>)
+const rootElement=document.getElementById('root')
+
+if(!rootElement) throw new Error('Missing #root mount element')
+
+ReactDOM.createRoot(rootElement).render(
+  <React.StrictMode>
+    <AppErrorBoundary>
+      <App/>
+    </AppErrorBoundary>
+  </React.StrictMode>,
+)
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
