@@ -31,6 +31,8 @@
 - The initial migration loop now declares its record variable; migration execution still needs a real Supabase project.
 - Migrations 002/003 add input bounds and same-owner parent checks. RLS policies have not been tested against live users.
 - Local privacy actions export/delete device-local records only. They do not delete remote Supabase account data.
+- The standalone `src/lib/offlineStore.ts` IndexedDB queue is unused and has no owner scoping, retry semantics, or conflict handling; repositories do not enqueue or replay changes. It is not safe to treat as implemented offline sync.
+- `supabase/functions/delete-account` is a staging-preparation endpoint, not a production-ready user workflow. It checks recent JWT `auth_time` and removes the caller's storage before deleting Auth, but cleanup spans non-atomic storage/Auth/database operations and has no durable resume log. The app does not expose remote account deletion.
 - The Supabase adapter is dynamically imported, deferring it from demo startup.
 - The service worker only caches same-origin GET shell/static assets and no longer clears unrelated origin caches.
 

@@ -23,7 +23,7 @@ The project-ref/host check is a guard against accidental target mismatch, not pr
 
 ## Supabase-backed Playwright test
 
-The staging Playwright config runs the actual app against Supabase Auth and CRUD. Create a dedicated disposable E2E user in the same staging project, then set the variables below in the test process or CI secret store:
+The staging Playwright config runs the actual app against Supabase Auth and CRUD. Create a dedicated test user in the same disposable staging project, then set the variables below in the test process or CI secret store:
 
 ```powershell
 $Env:FARMA_E2E_ENVIRONMENT = 'staging'
@@ -35,7 +35,7 @@ $Env:FARMA_E2E_STAGING_PASSWORD = '<dedicated-e2e-user-password>'
 npm run test:e2e:staging
 ```
 
-The config checks the explicit staging marker and matching URL/project ref before starting Vite. It passes only the public anon key to the frontend. The browser test exercises real login/logout, farm/crop/finance persistence, and device-local export/deletion; it verifies that clearing local data does not delete the remote farm record. Its `afterAll` hook permanently deletes the dedicated E2E account and its records through `delete-account`. Do not use an account that should be retained.
+The config checks the explicit staging marker and matching URL/project ref before starting Vite. It passes only the public anon key to the frontend. The browser test exercises real login/logout, farm/crop/finance persistence, and device-local export/deletion; it verifies that clearing local data does not delete the remote farm record. Its `afterAll` hook removes only the farm, crops, and transactions created by the test through the signed-in user's RLS-scoped client. It does not delete the staging account. Never use production credentials or data.
 
 ## Coverage
 
@@ -58,7 +58,7 @@ The Edge Function authenticates the bearer token with Supabase Auth, derives the
 
 The existing app privacy page still exports/deletes **device-local** data only and does not invoke remote account deletion. The new function is a backend endpoint for controlled use and staging verification; no account-deletion UI has been added in this test phase.
 
-The function currently requires a valid access token but does not require recent reauthentication. Storage and Auth deletion are not one atomic transaction: storage-removal errors stop Auth deletion, while a post-delete verification error can be reported after the Auth user is already gone. Treat this as a staging implementation until reauthentication, partial-failure support, and user-facing confirmation are designed and tested.
+The function requires a recently authenticated access token (`auth_time` no older than five minutes), but does not implement a password/MFA challenge or a signed confirmation nonce. Storage and Auth deletion are not one atomic transaction: storage-removal errors stop Auth deletion, while a post-delete verification error can be reported after the Auth user is already gone. Treat this as a staging implementation until partial-failure support and user-facing remote-deletion confirmation are designed and tested.
 
 ## Execution status
 

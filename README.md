@@ -25,7 +25,7 @@ Copy `.env.example` to `.env`. Server-only provider secrets belong in Supabase E
 
 ## Privacy and offline limits
 
-- Privacy controls export/delete device-local app records. They do not delete Supabase account or server-side records.
+- Privacy controls export/delete device-local app records only; they do not delete a Supabase account or server-side records. Demo records persist in browser local storage until deleted or site data is cleared, and may be accessible to someone with access to that browser profile.
 - `src/lib/offlineStore.ts` provides a pending-change IndexedDB utility, but repositories do not yet queue or synchronize changes through it. There is no conflict-resolution implementation.
 - The service worker is registered only in production and caches the application shell and same-origin static resources. It does not cache API or Supabase responses.
 
@@ -43,7 +43,7 @@ npm run test:e2e:staging
 npm audit
 ```
 
-The Supabase-backed E2E suite and two-user RLS/Storage integration suite are staging-only: see [Supabase security testing](supabase/SECURITY_TESTING.md). Do not point them at production. The staging browser suite permanently deletes its dedicated E2E account after a run.
+The Supabase-backed E2E suite and two-user RLS/Storage integration suite are staging-only: see [Supabase security testing](supabase/SECURITY_TESTING.md). Do not point them at production. The staging browser suite cleans its test farm/crop/transaction fixtures; it does not delete its staging account.
 
 ## Status
 

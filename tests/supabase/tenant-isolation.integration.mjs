@@ -194,6 +194,11 @@ async function assertCannotAccessOwnerRows(t, attacker, owner, dataset) {
 }
 
 async function invokeAccountDeletion(user) {
+  const { error: signInError } = await user.client.auth.signInWithPassword({
+    email: user.email,
+    password: user.password,
+  })
+  if (signInError) throw new Error('Could not reauthenticate the temporary staging user for deletion.')
   const { data, error } = await user.client.functions.invoke('delete-account', { body: {} })
   if (error) throw new Error('The deployed delete-account Edge Function did not complete successfully.')
   return data

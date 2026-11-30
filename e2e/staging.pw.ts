@@ -6,6 +6,7 @@ const supabaseUrl = env.FARMA_E2E_STAGING_URL!
 const anonKey = env.FARMA_E2E_STAGING_ANON_KEY!
 const email = env.FARMA_E2E_STAGING_EMAIL!
 const password = env.FARMA_E2E_STAGING_PASSWORD!
+let farmName = ''
 
 async function signIn(page: Page) {
   await page.goto('/login')
@@ -21,16 +22,45 @@ test.afterAll(async () => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
   const { error: signInError } = await cleanupClient.auth.signInWithPassword({ email, password })
-  if (signInError) throw new Error('Could not authenticate the dedicated staging account for deletion cleanup.')
-  const { error } = await cleanupClient.functions.invoke('delete-account', { body: {} })
-  if (error) throw new Error('Could not remove the dedicated staging E2E account and its data.')
+  if (signInError) throw new Error('Could not authenticate the staging account to clean up E2E records.')
+  const { data: { user }, error: userError } = await cleanupClient.auth.getUser()
+  if (userError || !user) throw new Error('Could not verify the staging account to clean up E2E records.')
+
+  if (farmName) {
+    const { data: farms, error: farmError } = await cleanupClient.from('farms')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('name', farmName)
+    if (farmError) throw new Error('Could not locate the staging farm created by the E2E test.')
+
+    for (const farm of farms ?? []) {
+      const { error: transactionError } = await cleanupClient.from('farm_transactions')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('farm_id', farm.id)
+      if (transactionError) throw new Error('Could not clean up staging E2E transactions.')
+
+      const { error: cropError } = await cleanupClient.from('crops')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('farm_id', farm.id)
+      if (cropError) throw new Error('Could not clean up staging E2E crops.')
+
+      const { error: deleteFarmError } = await cleanupClient.from('farms')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('id', farm.id)
+      if (deleteFarmError) throw new Error('Could not clean up the staging E2E farm.')
+    }
+  }
+  await cleanupClient.auth.signOut()
 })
 
 test('real Supabase login/logout, privacy controls, and farm workflows', async ({ page }) => {
   await signIn(page)
   await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible()
 
-  const farmName = `FARMA Playwright ${Date.now()}`
+  farmName = `FARMA Playwright ${Date.now()}`
   await page.goto('/farm')
   for (const [field, value] of [
     ['name', farmName],
@@ -63,7 +93,10 @@ test('real Supabase login/logout, privacy controls, and farm workflows', async (
   await page.getByRole('button', { name: 'Export device data' }).click()
   expect((await downloadPromise).suggestedFilename()).toBe('farma-device-data-export.json')
 
-  page.once('dialog', dialog => dialog.accept())
+  const deleteButton = page.getByRole('button', { name: 'Delete device data' })
+  await expect(deleteButton).toBeDisabled()
+  await page.getByRole('checkbox').check()
+  await expect(deleteButton).toBeEnabled()
   await page.getByRole('button', { name: 'Delete device data' }).click()
   await expect(page).toHaveURL('/')
 

@@ -1,12 +1,16 @@
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ArrowRight, Bot, CloudSun, Sprout, TrendingUp } from 'lucide-react'
 import { DataBadge } from '../components/DataBadge'
 
 export function HomePage() {
   const { t }=useTranslation()
+  const location=useLocation()
+  const routeState=location.state as {privacyNotice?:unknown}|null
+  const privacyNotice=typeof routeState?.privacyNotice==='string'?routeState.privacyNotice:''
   const features=[{icon:Bot,title:t('home.featureCards.0.title'),text:t('home.featureCards.0.text'),to:'/assistant'}, {icon:Sprout,title:t('home.featureCards.1.title'),text:t('home.featureCards.1.text'),to:'/crop-doctor'}, {icon:TrendingUp,title:t('home.featureCards.2.title'),text:t('home.featureCards.2.text'),to:'/mandi'}, {icon:CloudSun,title:t('home.featureCards.3.title'),text:t('home.featureCards.3.text'),to:'/weather'}, {icon:Sprout,title:t('home.featureCards.4.title'),text:t('home.featureCards.4.text'),to:'/schemes'}, {icon:TrendingUp,title:t('home.featureCards.5.title'),text:t('home.featureCards.5.text'),to:'/dashboard'}]
   return <>
+    {privacyNotice&&<p role="status" className="container-app mt-4 rounded-xl bg-green-50 p-3 text-green-800">{privacyNotice}</p>}
     <section className="overflow-hidden border-b border-green-900/5">
       <div className="container-app grid min-h-[540px] items-center gap-10 py-14 lg:grid-cols-[1.05fr_.95fr]">
         <div>

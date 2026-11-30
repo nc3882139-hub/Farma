@@ -16,12 +16,26 @@ const privateTables = [
   'chat_messages',
   'consultation_requests',
 ] as const
+const maxAuthenticationAgeSeconds = 5 * 60
 
 function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
+}
+
+function getAuthenticationTime(token: string): number | null {
+  try {
+    const encoded = token.split('.')[1]
+    if (!encoded) return null
+    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const payload = JSON.parse(atob(padded)) as { auth_time?: unknown }
+    return typeof payload.auth_time === 'number' ? payload.auth_time : null
+  } catch {
+    return null
+  }
 }
 
 async function listUserFiles(admin: SupabaseClient, folder: string): Promise<string[]> {
@@ -65,6 +79,12 @@ Deno.serve(async request => {
   })
   const { data: { user }, error: authError } = await callerClient.auth.getUser(token)
   if (authError || !user) return respond({ error: 'A valid signed-in session is required.' }, 401)
+
+  const authenticatedAt = getAuthenticationTime(token)
+  const authAge = authenticatedAt === null ? Number.POSITIVE_INFINITY : Date.now() / 1000 - authenticatedAt
+  if (authAge < 0 || authAge > maxAuthenticationAgeSeconds) {
+    return respond({ error: 'Sign in again before deleting your account.' }, 403)
+  }
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
